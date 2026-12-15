@@ -209,6 +209,10 @@
         <div><label>Payment <span class="km">ការទូទាត់</span></label>
           <select id="payment"><option value="">—</option><option>Cash</option><option>QR</option></select></div>
       </div>
+      <div id="rcptBox" style="display:none;margin-top:8px;padding:10px;border:1px solid #C0392B;background:#fbeceb;border-radius:8px;color:#7a1f16">
+        ⚠ <b id="rcptMsg"></b><br>Already sent? Do NOT send again — tell Arifin. · <span class="km">វិក្កយបត្រនេះមានក្នុង CRM រួចហើយ។ កុំផ្ញើម្តងទៀត — សូមប្រាប់បង Arifin។</span>
+        <label style="display:block;margin-top:6px;font-weight:400"><input type="checkbox" id="rcptOk"> Same receipt, but THESE items were not entered before (e.g. products missed) · <span class="km">វិក្កយបត្រដដែល ប៉ុន្តែទំនិញទាំងនេះមិនទាន់បានបញ្ចូលទេ</span></label>
+      </div>
       <label>Closed by * <span class="km">អ្នកលក់</span></label>
       <select id="closedBy"><option value="">—</option><option>Nateng Nao Sim</option><option>Kimhong</option><option>Chansophal</option><option>Receptionist</option><option>Other</option></select>
     </section>
@@ -405,7 +409,7 @@ $('addItem').onclick = addItem;
 
 let payload = null;
 const money = (v) => '$' + (Number(v) || 0).toFixed(2);
-$('review').onclick = () => {
+$('review').onclick = async () => {
   const e = [];
   const phone = $('phone').value.trim(), name = $('name').value.trim();
   if (phone.replace(/[^0-9]/g,'').length < 8) e.push('Phone · លេខទូរស័ព្ទ');
@@ -472,6 +476,7 @@ $('review').onclick = () => {
   if (selling && !receipt) e.push('POS receipt · វិក្កយបត្រ');
   if (selling && !$('closedBy').value) e.push('Closed by · អ្នកលក់');
   if (tt === 'none' && !selling) e.push('Nothing to submit: no treatment and nothing bought · គ្មានអ្វីត្រូវបញ្ជូន');
+  if (selling && receipt && (await checkReceipt()) && !$('rcptOk').checked) e.push('Receipt already in the CRM — tell Arifin, or tick "Same receipt, but these items were not entered before" · វិក្កយបត្រមានរួចហើយ');
   if (e.length) { $('err').innerHTML = 'Please fill: ' + e.join(', '); return; }
   $('err').textContent = '';
   try { localStorage.setItem(LS, $('enteredBy').value); } catch (x) {}
@@ -505,6 +510,29 @@ $('review').onclick = () => {
   show('confirmView'); window.scrollTo(0,0);
 };
 $('edit').onclick = () => show('formView');
+// Duplicate receipt guard (15 Dec 2026): ask the lookup whether this POS receipt is already in the CRM.
+let rcptHit = null, rcptChecked = '', rcptTimer;
+async function checkReceipt() {
+  const r = $('receipt').value.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (r === rcptChecked) return rcptHit;
+  rcptChecked = r; rcptHit = null; $('rcptBox').style.display = 'none'; $('rcptOk').checked = false;
+  if (!r || r === 'OLD' || r === '0') return null;
+  try {
+    const res = await fetch('https://u2be-skin-scan.netlify.app/api/client?receipt=' + encodeURIComponent(r), { headers: { 'X-Staff-Key': window.u2beStaffKey || '' } });
+    const j = await res.json();
+    if (rcptChecked !== r) return rcptHit;
+    if (j && j.found > 0) {
+      const f = j.first || {};
+      rcptHit = j;
+      $('rcptMsg').textContent = `Receipt ${r} is already in the CRM` + (f.name ? ` (${f.name}${f.date ? ', ' + f.date : ''}${f.by ? ', by ' + f.by : ''})` : '') + '.';
+      $('rcptBox').style.display = 'block';
+    }
+  } catch (e) { rcptChecked = ''; }
+  return rcptHit;
+}
+$('receipt').addEventListener('input', () => { clearTimeout(rcptTimer); rcptTimer = setTimeout(checkReceipt, 600); });
+$('receipt').addEventListener('blur', checkReceipt);
+
 $('send').onclick = async () => {
   const b = $('send'); if (b.disabled) return; b.disabled = true; b.textContent = 'Submitting…';
   try {
@@ -516,7 +544,7 @@ $('send').onclick = async () => {
 $('again').onclick = () => {
   ['phone','name','payer','sessions','price','discAmt','sharedWith','bNote','receipt'].forEach(id => $(id).value = '');
   ['tType','therapist','pType','closedBy','payment'].forEach(id => $(id).value = '');
-  $('disc').value = 'None'; $('pay').value = 'Paid'; $('date').value = today(); $('dupOk').checked = false; $('dupBox').style.display = 'none';
+  $('disc').value = 'None'; $('pay').value = 'Paid'; $('date').value = today(); $('dupOk').checked = false; $('dupBox').style.display = 'none'; $('rcptOk').checked = false; $('rcptBox').style.display = 'none'; rcptHit = null; rcptChecked = '';
   document.querySelector('input[name=from][value=Own]').checked = true; $('payerBox').classList.add('hidden'); $('fromBox').classList.remove('hidden');
   $('payer').readOnly = false; $('sharedInfo').textContent = ''; lk = null; document.querySelector('input[name="units"][value="1"]').checked = true;
   document.querySelector('input[name=bfor][value=own]').checked = true; $('bSharedBox').classList.add('hidden');
