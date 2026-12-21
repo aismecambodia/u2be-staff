@@ -121,6 +121,10 @@
           <div><label>Payment status <span class="km">ស្ថានភាពបង់ប្រាក់</span></label>
             <select id="pay"><option>Paid</option><option value="Partial ">Partial</option><option>Unpaid</option></select></div>
         </div>
+        <div id="payNowBox" class="hidden">
+          <label>Paid today $ * <span class="km">បង់ថ្ងៃនេះ</span></label><input id="payNow" type="number" min="0.01" step="0.01" inputmode="decimal">
+          <p class="hint">The rest goes on the Outstanding list; Front Desk settles it in the U2BE Clinic app when she pays. <span class="km">នៅសល់ ចូលបញ្ជីជំពាក់ — Front Desk ទូទាត់ក្នុង App ពេលគាត់បង់។</span></p>
+        </div>
         <div class="row">
           <div><label>Discount type <span class="km">ប្រភេទបញ្ចុះតម្លៃ</span></label>
             <select id="disc"><option>None</option><option>Glow 10%</option><option>VIP 15%</option><option>Birthday 15%</option><option>Promotion</option><option>Other</option></select></div>
@@ -150,7 +154,7 @@
         <div class="row" style="margin-top:12px">
           <div><label>Payment status <span class="km">ស្ថានភាពបង់ប្រាក់</span></label>
             <select id="pPay"><option>Paid</option><option>Partial</option><option>Unpaid</option></select></div>
-          <div></div>
+          <div id="pPayNowBox" class="hidden"><label>Paid today $ * <span class="km">បង់ថ្ងៃនេះ</span></label><input id="pPayNow" type="number" min="0.01" step="0.01" inputmode="decimal"></div>
         </div>
       </div>
     </section>
@@ -305,6 +309,8 @@ document.addEventListener('u2be:client', (ev) => {
   }
 });
 $('hasB').onchange = () => { $('bBox').classList.toggle('hidden', !$('hasB').checked); syncSale(); };
+$('pay').onchange = () => $('payNowBox').classList.toggle('hidden', $('pay').value.trim() !== 'Partial');
+$('pPay').onchange = () => $('pPayNowBox').classList.toggle('hidden', $('pPay').value !== 'Partial');
 $('hasP').onchange = () => { $('pBox').classList.toggle('hidden', !$('hasP').checked); if ($('hasP').checked && !$('items').children.length) addItem(); syncSale(); };
 const ownerVal = () => (document.querySelector('input[name=cowner]:checked') || {}).value || 'self';
 const lockDisc = () => {
@@ -435,6 +441,13 @@ $('review').onclick = async () => {
     if (!bought.packageType) e.push('Package · កញ្ចប់');
     if (!(Number(bought.sessions) > 0)) e.push('Sessions · ចំនួនវគ្គព្យាបាល');
     if (bought.price === '') e.push('Price · តម្លៃ');
+    const due = Number(bought.price) - (Number(bought.discountAmount) || 0);
+    if (bought.paymentStatus.trim() === 'Partial') {
+      const pn = Number($('payNow').value);
+      if (!(pn > 0)) e.push('Sessions: paid today $ · បង់ថ្ងៃនេះ');
+      else if (pn >= due) e.push('Sessions: paid today must be less than the price — or choose Paid · តិចជាងតម្លៃ');
+      bought.amountReceived = pn;
+    } else if (bought.paymentStatus === 'Unpaid') bought.amountReceived = 0;
   }
   const products = [];
   if ($('hasP').checked) {
@@ -447,6 +460,17 @@ $('review').onclick = async () => {
       if (p.unitPrice === '') e.push(`Product ${i+1} price · តម្លៃ`);
       products.push(p);
     });
+  }
+  let productAmountReceived = '';
+  if (products.length && $('pPay').value !== 'Paid') {
+    const due = products.reduce((a, p) => a + (Number(p.qty) || 1) * (Number(p.unitPrice) || 0) - (Number(p.discountAmount) || 0), 0);
+    if ($('pPay').value === 'Partial') {
+      const pn = Number($('pPayNow').value);
+      if (!(pn > 0)) e.push('Products: paid today $ · បង់ថ្ងៃនេះ');
+      else if (pn >= due) e.push('Products: paid today must be less than the total — or choose Paid · តិចជាងសរុប');
+      productAmountReceived = pn;
+    } else productAmountReceived = 0;
+    if ($('hasC').checked && $('payCredit').checked) e.push('Products paid with credit cannot be Partial / Unpaid · ទូទាត់ដោយក្រេឌីត មិនអាចជំពាក់');
   }
   let credit = null;
   if ($('hasC').checked) {
@@ -487,7 +511,7 @@ $('review').onclick = async () => {
   try { localStorage.setItem(LS, $('enteredBy').value); } catch (x) {}
   payload = { form: 'record', phone, name, date: $('date').value, enteredBy: $('enteredBy').value,
     today: tt === 'none' ? null : { type: tt, from, payer: from === 'Shared' ? $('payer').value.trim() : '', units: unitsVal(), half: unitsVal() === 0.5, therapist: $('therapist').value, free: $('freeT').checked },
-    bought, products, productPaymentStatus: products.length ? $('pPay').value : '', receipt: selling ? receipt : '', closedBy: selling ? $('closedBy').value : '',
+    bought, products, productPaymentStatus: products.length ? $('pPay').value : '', productAmountReceived, receipt: selling ? receipt : '', closedBy: selling ? $('closedBy').value : '',
     payment: selling ? (credit && credit.payWithCredit && !(credit.rest > 0) ? 'Homecare Credit' : $('payment').value) : '', sessionPayment: $('payment').value, credit,
     k: (() => { try { return window.u2beFormCode || localStorage.getItem('u2be_formcode') || window.u2beStaffKey || localStorage.getItem('u2be_staffkey') || ''; } catch (x) { return window.u2beFormCode || window.u2beStaffKey || ''; } })() };
   let html = `<b>${name}</b> · ${phone} · ${payload.date}<br>Entered by ${payload.enteredBy}<br>`;
@@ -497,13 +521,13 @@ $('review').onclick = async () => {
   let total = 0;
   if (bought) {
     const t = Number(bought.price) - (Number(bought.discountAmount) || 0); total += t;
-    html += `<br>💆 <b>${bought.packageType}</b> (${bought.sessions} sessions) · ${money(bought.price)}${Number(bought.discountAmount) ? ' − ' + money(bought.discountAmount) + ' (' + bought.discountType + ')' : ''} = <b>${money(t)}</b> · ${bought.paymentStatus.trim()}<br>For: <b>${bought.for === 'shared' ? 'Shared group' + (lk && lk.master ? ' of ' + lk.master : ' (this client = payer)') : 'this client only'}</b>${bought.sharedWith ? ' · with ' + bought.sharedWith : ''}<br>`;
+    html += `<br>💆 <b>${bought.packageType}</b> (${bought.sessions} sessions) · ${money(bought.price)}${Number(bought.discountAmount) ? ' − ' + money(bought.discountAmount) + ' (' + bought.discountType + ')' : ''} = <b>${money(t)}</b> · ${bought.paymentStatus.trim()}${bought.paymentStatus.trim() !== 'Paid' ? ` <span style="color:#C0392B">· paid today ${money(bought.amountReceived || 0)} · <b>outstanding ${money(t - (bought.amountReceived || 0))}</b></span>` : ''}<br>For: <b>${bought.for === 'shared' ? 'Shared group' + (lk && lk.master ? ' of ' + lk.master : ' (this client = payer)') : 'this client only'}</b>${bought.sharedWith ? ' · with ' + bought.sharedWith : ''}<br>`;
   }
   products.forEach(p => {
     const t = Number(p.qty) * Number(p.unitPrice) - (Number(p.discountAmount) || 0); total += t;
     html += `<br>🧴 <b>${p.product === 'Other' ? p.other : p.product}</b> × ${p.qty} @ ${money(p.unitPrice)}${Number(p.discountAmount) ? ' − ' + money(p.discountAmount) : ''} = <b>${money(t)}</b>`;
   });
-  if (products.length) html += ` · ${payload.productPaymentStatus}<br>`;
+  if (products.length) { const pd = products.reduce((a, p) => a + Number(p.qty) * Number(p.unitPrice) - (Number(p.discountAmount) || 0), 0); html += ` · ${payload.productPaymentStatus}${payload.productPaymentStatus !== 'Paid' ? ` <span style="color:#C0392B">· paid today ${money(productAmountReceived || 0)} · <b>outstanding ${money(pd - (productAmountReceived || 0))}</b></span>` : ''}<br>`; }
   if (credit) {
     if (credit.topup) { const c = credit.topup.paid * (1 + credit.topup.bonusPct / 100); total += credit.topup.paid;
       html += `<br>💳 <b>Buy credit</b> ${money(credit.topup.paid)} + ${credit.topup.bonusPct}% = <b>${money(c)} credit</b> · paid ${credit.topup.payment}<br>`; }
@@ -550,7 +574,7 @@ $('send').onclick = async () => {
 $('again').onclick = () => {
   ['phone','name','payer','sessions','price','discAmt','sharedWith','bNote','receipt'].forEach(id => $(id).value = '');
   ['tType','therapist','pType','closedBy','payment'].forEach(id => $(id).value = '');
-  $('disc').value = 'None'; $('pay').value = 'Paid'; $('pPay').value = 'Paid'; $('date').value = today(); $('dupOk').checked = false; $('dupBox').style.display = 'none'; $('rcptOk').checked = false; $('rcptBox').style.display = 'none'; rcptHit = null; rcptChecked = '';
+  $('disc').value = 'None'; $('pay').value = 'Paid'; $('pPay').value = 'Paid'; $('payNow').value = ''; $('pPayNow').value = ''; $('payNowBox').classList.add('hidden'); $('pPayNowBox').classList.add('hidden'); $('date').value = today(); $('dupOk').checked = false; $('dupBox').style.display = 'none'; $('rcptOk').checked = false; $('rcptBox').style.display = 'none'; rcptHit = null; rcptChecked = '';
   document.querySelector('input[name=from][value=Own]').checked = true; $('payerBox').classList.add('hidden'); $('fromBox').classList.remove('hidden');
   $('payer').readOnly = false; $('sharedInfo').textContent = ''; lk = null; document.querySelector('input[name="units"][value="1"]').checked = true;
   document.querySelector('input[name=bfor][value=own]').checked = true; $('bSharedBox').classList.add('hidden');
