@@ -28,6 +28,7 @@
   .toggle input{width:22px;height:22px;accent-color:var(--rose)}
   .item{border-top:1px dashed var(--line);padding-top:10px;margin-top:12px}
   .item:first-child{border-top:0;margin-top:0;padding-top:0}
+  .item.gift{background:#F1F8EC;border-radius:10px;padding:8px}
   .rm{background:none;border:0;color:var(--err);font-size:13px;cursor:pointer;padding:4px 0}
   .btn{display:block;width:100%;border:0;border-radius:12px;padding:15px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
   .primary{background:var(--rose);color:#fff}
@@ -316,6 +317,7 @@ const ownerVal = () => (document.querySelector('input[name=cowner]:checked') || 
 const lockDisc = () => {
   const on = $('hasC').checked && $('payCredit').checked;
   document.querySelectorAll('#items .item').forEach((it) => { const t = it.querySelector('.dtype'), a = it.querySelector('.damt');
+    if (it.querySelector('.free') && it.querySelector('.free').checked) return; // free gift keeps its 100% discount
     if (on) { t.value = 'None'; a.value = ''; } t.disabled = on; a.disabled = on; });
 };
 $('hasC').onchange = () => { $('cBox').classList.toggle('hidden', !$('hasC').checked); lockDisc(); syncSale(); };
@@ -330,7 +332,7 @@ document.querySelectorAll('input[name=topup]').forEach((r) => r.onchange = onTop
 $('payCredit').onchange = () => { $('pcBox').classList.toggle('hidden', !$('payCredit').checked); lockDisc(); calcCredit(); };
 document.querySelectorAll('input[name=cowner]').forEach((r) => r.onchange = () => { $('buyerBox').classList.toggle('hidden', ownerVal() !== 'buyer'); calcCredit(); });
 // v26 Oct 2026 — split payment: use all credit first, the rest Cash / QR.
-const productsTotal = () => [...$('items').children].reduce((a, d) => a + (Number(d.querySelector('.qty').value) || 0) * (Number(d.querySelector('.price').value) || 0), 0);
+const productsTotal = () => [...$('items').children].filter((d) => !(d.querySelector('.free') && d.querySelector('.free').checked)).reduce((a, d) => a + (Number(d.querySelector('.qty').value) || 0) * (Number(d.querySelector('.price').value) || 0), 0);
 const topupCredit = () => { const v = topVal(); if (!v) return 0; const [p, b] = v.split('|').map(Number); return p + p * b / 100; };
 // Credit the client has before today's purchase (POS balance from the lookup + any credit bought today). null = unknown (family buyer, client not found).
 const creditAvail = () => {
@@ -398,6 +400,7 @@ function addItem() {
       <div><label>Discount type</label><select class="dtype"><option>None</option><option>10%</option><option>Birthday 15%</option><option>Promotion</option><option>Other</option></select></div>
       <div><label>Discount $</label><input class="damt" type="number" min="0" step="0.01" inputmode="decimal"></div>
     </div>
+    <label class="toggle" style="margin-top:8px"><input class="free" type="checkbox"> 🎁 Free gift (given free to close a sale) <span class="km">· ជូនឥតគិតថ្លៃ</span></label>
     <button type="button" class="rm">Remove · <span class="km">លុបចេញ</span></button>`;
   div.querySelector('.prod').oninput = (e) => {
     const v = e.target.value.trim(), pr = div.querySelector('.price');
@@ -411,7 +414,19 @@ function addItem() {
   ['.qty', '.price'].forEach((c) => div.querySelector(c).addEventListener('input', () => { if (pctOf(div.querySelector('.dtype').value)) iDisc(); }));
   div.querySelector('.prod').addEventListener('input', () => { if (pctOf(div.querySelector('.dtype').value)) iDisc(); });
   div.querySelector('.damt').addEventListener('input', (e) => { e.target.dataset.auto = '0'; });
-  div.querySelector('.rm').onclick = () => { div.remove(); $('addItem').classList.remove('hidden'); };
+  // 21 Dec 2026: free gift = the product leaves stock at $0 (100% discount, list price kept as the gift value)
+  const setFree = () => {
+    const on = div.querySelector('.free').checked, t = div.querySelector('.dtype'), a = div.querySelector('.damt');
+    if (on) { t.value = 'Promotion'; a.value = ((Number(div.querySelector('.qty').value) || 0) * (Number(div.querySelector('.price').value) || 0)).toFixed(2); a.dataset.auto = '1'; }
+    else if (t.disabled) { t.value = 'None'; a.value = ''; }
+    t.disabled = on; a.disabled = on;
+    div.classList.toggle('gift', on);
+    if (!on) lockDisc();
+    calcCredit();
+  };
+  div.querySelector('.free').addEventListener('change', setFree);
+  ['.qty', '.price', '.prod'].forEach((c) => div.querySelector(c).addEventListener('input', () => { if (div.querySelector('.free').checked) setFree(); }));
+  div.querySelector('.rm').onclick = () => { div.remove(); $('addItem').classList.remove('hidden'); calcCredit(); };
   $('items').appendChild(div);
   $('addItem').classList.toggle('hidden', $('items').children.length >= 10);
   lockDisc();
@@ -453,7 +468,9 @@ $('review').onclick = async () => {
   if ($('hasP').checked) {
     [...$('items').children].forEach((d, i) => {
       const p = { product: d.querySelector('.prod').value.trim(), other: d.querySelector('.other').value.trim(), qty: d.querySelector('.qty').value,
-        unitPrice: d.querySelector('.price').value, discountType: d.querySelector('.dtype').value, discountAmount: d.querySelector('.damt').value };
+        unitPrice: d.querySelector('.price').value, discountType: d.querySelector('.dtype').value, discountAmount: d.querySelector('.damt').value,
+        free: !!(d.querySelector('.free') && d.querySelector('.free').checked) };
+      if (p.free) { p.discountType = 'Promotion'; p.discountAmount = ((Number(p.qty) || 0) * (Number(p.unitPrice) || 0)).toFixed(2); }
       if (!p.product) e.push(`Product ${i+1} · ផលិតផល`);
       else if (!PRODUCTS.includes(p.product)) e.push(`Product ${i+1}: pick from the list (or Other) · ជ្រើសពីបញ្ជី`);
       if (p.product === 'Other' && !p.other) e.push(`Product ${i+1} name · ឈ្មោះ`);
@@ -525,7 +542,9 @@ $('review').onclick = async () => {
   }
   products.forEach(p => {
     const t = Number(p.qty) * Number(p.unitPrice) - (Number(p.discountAmount) || 0); total += t;
-    html += `<br>🧴 <b>${p.product === 'Other' ? p.other : p.product}</b> × ${p.qty} @ ${money(p.unitPrice)}${Number(p.discountAmount) ? ' − ' + money(p.discountAmount) : ''} = <b>${money(t)}</b>`;
+    html += p.free
+      ? `<br>🎁 <b>${p.product === 'Other' ? p.other : p.product}</b> × ${p.qty} · <b>FREE GIFT</b> (value ${money(Number(p.qty) * Number(p.unitPrice))}) = <b>$0.00</b>`
+      : `<br>🧴 <b>${p.product === 'Other' ? p.other : p.product}</b> × ${p.qty} @ ${money(p.unitPrice)}${Number(p.discountAmount) ? ' − ' + money(p.discountAmount) : ''} = <b>${money(t)}</b>`;
   });
   if (products.length) { const pd = products.reduce((a, p) => a + Number(p.qty) * Number(p.unitPrice) - (Number(p.discountAmount) || 0), 0); html += ` · ${payload.productPaymentStatus}${payload.productPaymentStatus !== 'Paid' ? ` <span style="color:#C0392B">· paid today ${money(productAmountReceived || 0)} · <b>outstanding ${money(pd - (productAmountReceived || 0))}</b></span>` : ''}<br>`; }
   if (credit) {
