@@ -147,6 +147,11 @@
       <div id="pBox" class="hidden">
         <div id="items"></div>
         <button type="button" id="addItem" class="btn ghost" style="margin-top:12px">+ Add product · <span class="km">បន្ថែមផលិតផល</span></button>
+        <div class="row" style="margin-top:12px">
+          <div><label>Payment status <span class="km">ស្ថានភាពបង់ប្រាក់</span></label>
+            <select id="pPay"><option>Paid</option><option>Partial</option><option>Unpaid</option></select></div>
+          <div></div>
+        </div>
       </div>
     </section>
 
@@ -482,7 +487,7 @@ $('review').onclick = async () => {
   try { localStorage.setItem(LS, $('enteredBy').value); } catch (x) {}
   payload = { form: 'record', phone, name, date: $('date').value, enteredBy: $('enteredBy').value,
     today: tt === 'none' ? null : { type: tt, from, payer: from === 'Shared' ? $('payer').value.trim() : '', units: unitsVal(), half: unitsVal() === 0.5, therapist: $('therapist').value, free: $('freeT').checked },
-    bought, products, receipt: selling ? receipt : '', closedBy: selling ? $('closedBy').value : '',
+    bought, products, productPaymentStatus: products.length ? $('pPay').value : '', receipt: selling ? receipt : '', closedBy: selling ? $('closedBy').value : '',
     payment: selling ? (credit && credit.payWithCredit && !(credit.rest > 0) ? 'Homecare Credit' : $('payment').value) : '', sessionPayment: $('payment').value, credit,
     k: (() => { try { return window.u2beFormCode || localStorage.getItem('u2be_formcode') || window.u2beStaffKey || localStorage.getItem('u2be_staffkey') || ''; } catch (x) { return window.u2beFormCode || window.u2beStaffKey || ''; } })() };
   let html = `<b>${name}</b> · ${phone} · ${payload.date}<br>Entered by ${payload.enteredBy}<br>`;
@@ -498,6 +503,7 @@ $('review').onclick = async () => {
     const t = Number(p.qty) * Number(p.unitPrice) - (Number(p.discountAmount) || 0); total += t;
     html += `<br>🧴 <b>${p.product === 'Other' ? p.other : p.product}</b> × ${p.qty} @ ${money(p.unitPrice)}${Number(p.discountAmount) ? ' − ' + money(p.discountAmount) : ''} = <b>${money(t)}</b>`;
   });
+  if (products.length) html += ` · ${payload.productPaymentStatus}<br>`;
   if (credit) {
     if (credit.topup) { const c = credit.topup.paid * (1 + credit.topup.bonusPct / 100); total += credit.topup.paid;
       html += `<br>💳 <b>Buy credit</b> ${money(credit.topup.paid)} + ${credit.topup.bonusPct}% = <b>${money(c)} credit</b> · paid ${credit.topup.payment}<br>`; }
@@ -544,7 +550,7 @@ $('send').onclick = async () => {
 $('again').onclick = () => {
   ['phone','name','payer','sessions','price','discAmt','sharedWith','bNote','receipt'].forEach(id => $(id).value = '');
   ['tType','therapist','pType','closedBy','payment'].forEach(id => $(id).value = '');
-  $('disc').value = 'None'; $('pay').value = 'Paid'; $('date').value = today(); $('dupOk').checked = false; $('dupBox').style.display = 'none'; $('rcptOk').checked = false; $('rcptBox').style.display = 'none'; rcptHit = null; rcptChecked = '';
+  $('disc').value = 'None'; $('pay').value = 'Paid'; $('pPay').value = 'Paid'; $('date').value = today(); $('dupOk').checked = false; $('dupBox').style.display = 'none'; $('rcptOk').checked = false; $('rcptBox').style.display = 'none'; rcptHit = null; rcptChecked = '';
   document.querySelector('input[name=from][value=Own]').checked = true; $('payerBox').classList.add('hidden'); $('fromBox').classList.remove('hidden');
   $('payer').readOnly = false; $('sharedInfo').textContent = ''; lk = null; document.querySelector('input[name="units"][value="1"]').checked = true;
   document.querySelector('input[name=bfor][value=own]').checked = true; $('bSharedBox').classList.add('hidden');
